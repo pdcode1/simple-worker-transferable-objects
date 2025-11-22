@@ -1,13 +1,24 @@
 onmessage = (event) => {
-  const buffer = event.data; // já é um ArrayBuffer
-  const view = new Uint8Array(buffer);
+  const { buffer, width, height } = event.data;
 
-  // Mock de processamento pesado:
-  // Aumenta cada byte em 1, só pra simular trabalho
-  for (let i = 0; i < view.length; i++) {
-    view[i] = (view[i] + 1) % 256;
+  // Reinterpretar o buffer recebido como pixels RGBA
+  const pixels = new Uint8ClampedArray(buffer);
+
+  // Exemplo real: inverter cores (mock de filtro)
+  for (let i = 0; i < pixels.length; i += 4) {
+    pixels[i]     = 255 - pixels[i];     // R
+    pixels[i + 1] = 255 - pixels[i + 1]; // G
+    pixels[i + 2] = 255 - pixels[i + 2]; // B
+    // alpha (i+3) fica igual
   }
 
-  // Envia o buffer de volta, novamente por transferência
-  postMessage(buffer, [buffer]);
+  // Envia de volta por transferência (zero-copy)
+  postMessage(
+    {
+      buffer: pixels.buffer,
+      width,
+      height
+    },
+    [pixels.buffer] // TRANSFERIR É ESSENCIAL
+  );
 };

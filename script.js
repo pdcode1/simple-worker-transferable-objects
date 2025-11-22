@@ -1,25 +1,62 @@
-// Cria o worker
-const worker = new Worker("./worker.js");
+const video = document.getElementById("video");
+const outputCanvas = document.getElementById("output");
+const worker = new Worker("./worker.js", { type: "module" });
 
-// Exemplo: cria um buffer com 1000000 bytes
-const buffer = new ArrayBuffer(1_000_000);
-const view = new Uint8Array(buffer);
+const ctx = outputCanvas.getContext("2d");
 
-// Preenche com valores só para testar
-for (let i = 0; i < view.length; i++) {
-  view[i] = i % 256;
+// Criar um canvas escondido para capturar frames
+const tempCanvas = document.createElement("canvas");
+const tempCtx = tempCanvas.getContext("2d");
+
+video.addEventListener("play", () => {
+  outputCanvas.width = tempCanvas.width = video.videoWidth;
+  outputCanvas.height = tempCanvas.height = video.videoHeight;
+
+  processLoop();
+});
+
+function processLoop() {
+  if (video.paused || video.ended) return;
+
+  // Desenha o frame atual do vídeo no canvas temporário
+  tempCtx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+
+  // Captura os pixels
+  const frame = tempCtx.getImageData(
+    0,
+    0,
+    tempCanvas.width,
+    tempCanvas.height
+  );
+
+  // O buffer bruto dos pixels
+  const buffer = frame.data.buffer;
+
+  // Envia o buffer para o worker usando transferência (zero-copy)
+  worker.postMessage(
+    {
+      width: frame.width,
+      height: frame.height,
+      buffer: buffer,
+    },
+    [buffer] // TRANSFERIDO!
+  );
+
+  // Depois dessa linha, frame.data.buffer NÃO está mais disponível aqui.
+
+  // Aguarda o worker devolver o novo frame
+  requestAnimationFrame(processLoop);
 }
 
-// Envia o buffer para o worker usando transferência (zero-copy)
-worker.postMessage(buffer, [buffer]);
-
-// Depois dessa linha, buffer está "indisponível" na main thread
-// porque sua propriedade foi transferida.
-
-// Recebe o buffer de volta do worker
 worker.onmessage = (event) => {
-  const processedBuffer = event.data;
-  const resultView = new Uint8Array(processedBuffer);
+  const { buffer, width, height } = event.data;
 
-  console.log("Buffer retornado!", resultView.slice(0, 20));
+  // Re-criar o Uint8ClampedArray a partir do buffer transferido
+  const processed = new Uint8ClampedArray(buffer);
+
+  // Coloca os pixels de volta num ImageData
+  const imgData = new ImageData(processed, width, height);
+
+  // Desenha o frame processado
+  ctx.putImageData(imgData, 0, 0);
 };
